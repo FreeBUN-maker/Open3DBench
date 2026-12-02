@@ -1,0 +1,10 @@
+{
+  "date": "2026-11-06",
+  "image_tag": "gaocr/3dbench-contest:20260914",
+  "image_id": "sha256:8a864301a76c7af524872704eec3e2b418d07149d59ce7400f9b56475676a28f",
+  "architecture": "amd64",
+  "os": "linux",
+  "thread_limit": 32,
+  "algorithm_sha256": "29565fb74dcf04a2ebea69cd87619f41530fb5798ac636596f6c96713906f2fd",
+  "executable_sha256": "0865e9af75bd9d291b1e1131a7089c671708fcaad3c151daba11e4880fa0c374"
+}

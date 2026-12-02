@@ -1,0 +1,11 @@
+{
+  "OpenROAD-GRT_byte_identical": true,
+  "algorithms_byte_identical": true,
+  "scripts_byte_identical": true,
+  "source_archive_has_no_git": true,
+  "source_archive_paths_relative": true,
+  "full_source_matches_selected_overlay": true,
+  "no_external_symlinks": true,
+  "dynamic_libraries_resolved": true,
+  "archive_full_source_bytes": 470532718
+}

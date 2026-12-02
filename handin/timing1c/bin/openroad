@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+threads=${HANDIN_THREADS:-32}
+[[ $threads =~ ^[1-9][0-9]*$ ]] && (( threads <= 32 )) || { echo 'HANDIN_THREADS must be in 1..32' >&2; exit 2; }
+export OMP_NUM_THREADS=$threads OPENBLAS_NUM_THREADS=1
+if [[ ${1:-} == -version || ${1:-} == -help ]]; then
+  exec "$root/openroad.real" "$@"
+fi
+exec "$root/openroad.real" -threads "$threads" "$@"

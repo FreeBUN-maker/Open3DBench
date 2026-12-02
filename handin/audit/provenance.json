@@ -1,0 +1,21 @@
+{
+  "Open3DBench": {
+    "commit": "9551efd0df0e8bbe0681c3962ff2b5fae62878b1",
+    "working_tree_clean_before_packaging": true
+  },
+  "3DIC-routing": {
+    "commit": "0d3a3ff6bda5a28d7fb05c73a15d887b84f5166e",
+    "working_tree_clean_before_packaging": true
+  },
+  "selected": {
+    "repo": "3DIC-routing",
+    "commit": "0d3a3ff6bda5a28d7fb05c73a15d887b84f5166e",
+    "algorithm": "algorithms/timing1c/prepare_timing_mls.tcl",
+    "environment": {
+      "TMLS_MAX_NETS": "1",
+      "TMLS_TARGET_NET": "net1388"
+    },
+    "same_algorithm_copy": "Open3DBench/opt-code/timing1c/prepare_timing_mls.tcl",
+    "same_algorithm_sha256": "29565fb74dcf04a2ebea69cd87619f41530fb5798ac636596f6c96713906f2fd"
+  }
+}
