@@ -11,7 +11,7 @@ def load_config(path=None, overrides=None):
     if supplied.keys() - default.keys():
         raise ValueError(f"Unknown MLSv2 options: {sorted(supplied.keys()-default.keys())}")
     cfg = dict(default, **supplied)
-    zero_ok = {"max_nets", "top_k", "max_trials", "max_relocations", "max_exchange_trials",
+    zero_ok = {"official_tns_noise_ns", "official_boundary_ns", "max_nets", "top_k", "max_trials", "max_relocations", "max_exchange_trials",
                "site_radius", "search_margin", "min_span_um", "slack_margin_ns",
                "unsampled_path_guard_ns", "max_tns_loss_ns", "max_wns_loss_ns",
                "max_hold_loss_ns", "max_extra_slew_violations", "max_extra_capacitance_violations"}
@@ -32,6 +32,10 @@ def load_config(path=None, overrides=None):
         raise ValueError("max_hbt_fraction must be in (0,1]")
     if cfg["max_site_radius"] < cfg["site_radius"]:
         raise ValueError("max_site_radius must be >= site_radius")
+    if cfg["baseline_repeats"] < 2:
+        raise ValueError("baseline_repeats must be >= 2 to measure repeat variation")
+    if not 1 <= cfg["official_threads"] <= 32:
+        raise ValueError("official_threads must be in 1..32")
     return cfg
 
 

@@ -1,6 +1,7 @@
 # Runs in the finalizer AFTER the submission ODB was saved. The in-memory
 # database below is timing-only: HBT buffers become explicit passive RC.
 namespace eval mlsv2 {}
+source [file join [file dirname [info script]] flat_spef.tcl]
 proc mlsv2::row {fp args} {
   foreach value $args {
     if {[regexp {[\t\r\n]} $value]} { error "Control character in feedback field" }
@@ -46,12 +47,52 @@ set results $::env(RESULTS_DIR)
 set started [clock milliseconds]
 puts [exec python3 $algorithm_dir/spef.py $results]
 source $results/mls_collapse.tcl
-read_spef $results/mls_merged.spef
+set annotation [mlsv2::read_flat_spef $results/mls_merged.spef $results]
+mlsv2::write_timing $results $annotation
+
+set fp [open $results/mls_rc.tsv w]
+set tech [ord::get_db_tech]
+foreach layer [$tech getLayers] {
+  if {[$layer getRoutingLevel] > 0} {
+    lassign [est::dblayer_wire_rc $layer] r c
+    # The estimator returns SI ohm/m and F/m, independent of Liberty units.
+    mlsv2::row $fp LAYER [$layer getName] [$layer getRoutingLevel] \
+      [$layer getDirection] [expr {$r*1e-6}] [expr {$c*1e9}]
+  } elseif {[$layer getType] eq "CUT"} {
+    set lower [$layer getLowerLayer]
+    set upper [$layer getUpperLayer]
+    if {$lower ne "NULL" && $upper ne "NULL"} {
+      mlsv2::row $fp VIA [$layer getName] [$layer getResistance] \
+        [$lower getRoutingLevel] [$upper getRoutingLevel]
+    }
+  }
+}
+set missing 0
+foreach pin [get_pins -hierarchical *] {
+  set info [mlsv2::pin_info $pin]
+  if {![llength $info]} { continue }
+  set port [$pin liberty_port]
+  if {$port eq "NULL"} { incr missing; continue }
+  set cap [expr {[sta::capacitance_ui_sta [get_property $port capacitance]]*1e15}]
+  set r [sta::resistance_ui_sta [get_property $port drive_resistance]]
+  set slew [mlsv2::ns [get_property $pin slew_max]]
+  mlsv2::row $fp PIN {*}$info $cap $r $slew
+}
+mlsv2::row $fp MISSING_LIBERTY_PINS $missing
+close $fp
+set fp [open $results/mls_snapshot_seconds w]
+puts $fp [expr {([clock milliseconds]-$started)/1000.0}]
+close $fp
+puts "MLSv2: exported merged GRT timing and RC with flat SPEF annotation checks"
+}
+
+proc mlsv2::write_timing {results annotation} {
 sta::find_timing
 
 set fp [open $results/mls_timing.tsv w]
-mlsv2::row $fp SCHEMA 2
-mlsv2::row $fp MODEL GRT_SPEF_passive_HBT_3ohm_0.6ff
+mlsv2::row $fp SCHEMA 3
+mlsv2::row $fp MODEL GRT_SPEF_flat_passive_HBT_3ohm_0.6ff_v3
+dict for {name value} $annotation { mlsv2::row $fp ANNOTATION $name $value }
 mlsv2::row $fp METRIC tns_ns [mlsv2::ns [sta::total_negative_slack -max]]
 mlsv2::row $fp METRIC wns_ns [mlsv2::ns [sta::worst_negative_slack -max]]
 mlsv2::row $fp METRIC hold_wns_ns [mlsv2::ns [sta::worst_negative_slack -min]]
@@ -102,40 +143,6 @@ mlsv2::row $fp SAMPLE truncated [expr {$truncated || [llength $paths] >= $count}
 mlsv2::row $fp SAMPLE endpoint_path_limit $per_endpoint
 close $fp
 
-set fp [open $results/mls_rc.tsv w]
-set tech [ord::get_db_tech]
-foreach layer [$tech getLayers] {
-  if {[$layer getRoutingLevel] > 0} {
-    lassign [est::dblayer_wire_rc $layer] r c
-    # The estimator returns SI ohm/m and F/m, independent of Liberty units.
-    mlsv2::row $fp LAYER [$layer getName] [$layer getRoutingLevel] \
-      [$layer getDirection] [expr {$r*1e-6}] [expr {$c*1e9}]
-  } elseif {[$layer getType] eq "CUT"} {
-    set lower [$layer getLowerLayer]
-    set upper [$layer getUpperLayer]
-    if {$lower ne "NULL" && $upper ne "NULL"} {
-      mlsv2::row $fp VIA [$layer getName] [$layer getResistance] \
-        [$lower getRoutingLevel] [$upper getRoutingLevel]
-    }
-  }
-}
-set missing 0
-foreach pin [get_pins -hierarchical *] {
-  set info [mlsv2::pin_info $pin]
-  if {![llength $info]} { continue }
-  set port [$pin liberty_port]
-  if {$port eq "NULL"} { incr missing; continue }
-  set cap [expr {[sta::capacitance_ui_sta [get_property $port capacitance]]*1e15}]
-  set r [sta::resistance_ui_sta [get_property $port drive_resistance]]
-  set slew [mlsv2::ns [get_property $pin slew_max]]
-  mlsv2::row $fp PIN {*}$info $cap $r $slew
-}
-mlsv2::row $fp MISSING_LIBERTY_PINS $missing
-close $fp
-set fp [open $results/mls_snapshot_seconds w]
-puts $fp [expr {([clock milliseconds]-$started)/1000.0}]
-close $fp
-puts "MLSv2: exported merged GRT timing and calibrated RC (sampled $path_id paths)"
 }
 
 if {![info exists ::env(MLSV2_SNAPSHOT_LIBRARY_ONLY)] || !$::env(MLSV2_SNAPSHOT_LIBRARY_ONLY)} {

@@ -9,6 +9,7 @@ class Timing:
     def __init__(self, path):
         self.metrics, self.endpoints, self.paths = {}, {}, {}
         self.sample, self.conditions, self.by_net = {}, {}, defaultdict(set)
+        self.annotation = {}
         version = None
         for line in Path(path).read_text().splitlines():
             tag, *v = line.split("\t")
@@ -20,6 +21,8 @@ class Timing:
                 self.metrics[v[0]] = float(v[1])
             elif tag == "CONDITION":
                 self.conditions[v[0]] = v[1]
+            elif tag == "ANNOTATION":
+                self.annotation[v[0]] = v[1] if v[0] == "separator" else int(v[1])
             elif tag == "ENDPOINT":
                 self.endpoints[v[0]] = float(v[1])
             elif tag == "PATH":
@@ -33,8 +36,14 @@ class Timing:
             else:
                 raise ValueError(f"Unknown timing record {tag}")
         required = {"tns_ns", "wns_ns", "hold_wns_ns", "slew_violations", "capacitance_violations"}
-        if version != 2 or not required <= self.metrics.keys() or not self.endpoints:
+        self.version = version
+        if version not in (2, 3) or not required <= self.metrics.keys() or not self.endpoints:
             raise ValueError("Incomplete GRT timing snapshot")
+        if version == 3 and (self.annotation.get("partially_unannotated_drivers") != 0
+                            or self.annotation.get("import_warnings") != 0
+                            or self.annotation.get("unannotated_drivers", -1) < 0
+                            or self.annotation.get("separator") not in {"|", "^", "@"}):
+            raise ValueError("Incomplete or unsafe SPEF annotation")
         if not all(math.isfinite(x) for x in [*self.metrics.values(), *self.endpoints.values()]):
             raise ValueError("Nonfinite timing snapshot")
         self.by_endpoint = defaultdict(list)

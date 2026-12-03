@@ -14,6 +14,7 @@ from config import load_config
 from feedback import Resources, Timing
 from planner import Planner, routed_cuts
 from run import Runner, assess, choose_winner
+from official import submission_hashes
 from spef import RCNet, hbt_groups, merge, merge_group, read_spef, write_net
 
 
@@ -39,6 +40,16 @@ def timing_file(path, endpoints, paths):
             text.append(f"BRANCH\t{i}\t{n}\tdrv:Y\t{sink}\t0.1")
     text += [f"SAMPLE\tpaths\t{len(paths)}", "SAMPLE\ttruncated\t1", "SAMPLE\tendpoint_path_limit\t3"]
     path.write_text("\n".join(text)+"\n")
+
+
+class FakeOfficial:
+    def __init__(self, root, case, provenance, timeout):
+        self.root = Path(root)
+
+    def evaluate(self, submission, label, remaining, force=False):
+        value = json.loads((Path(submission)/"fake_metrics.json").read_text())
+        return dict(metrics=dict(value, drc=10, drt_wirelength_um=1000),
+                    artifacts=submission_hashes(submission), runtime_seconds=1)
 
 
 class TimingTests(unittest.TestCase):
@@ -196,7 +207,7 @@ class AcceptanceTests(unittest.TestCase):
     def test_failed_and_rejected_trials_publish_baseline_unchanged(self):
         class FakeRunner(Runner):
             def provenance(self):
-                pass
+                self.report["provenance"] = {}
 
             def trial(self, operations, role):
                 i = len(self.report["trials"])
@@ -207,12 +218,13 @@ class AcceptanceTests(unittest.TestCase):
                 item = dict(index=i, role=role, operations=operations, output=str(out),
                             status="failed" if i == 1 else "validated",
                             metrics=metrics(tns_ns=-10 if i == 0 else -11))
+                (out/"fake_metrics.json").write_text(json.dumps(item["metrics"]))
                 self.report["trials"].append(item)
                 return item
 
         p = dict(id="p", operation="insert", net="n", sink_pins=[["s", "A"]], sites=[[0, 0], [64, 0]], predicted={"tns": 5})
         q = dict(p, id="q", net="m")
-        with tempfile.TemporaryDirectory() as tmp, patch("run.Planner") as planner, patch("run.compare_feedback", return_value={}):
+        with tempfile.TemporaryDirectory() as tmp, patch("run.Planner") as planner, patch("run.compare_feedback", return_value={}), patch("run.OfficialEvaluator", FakeOfficial):
             planner.return_value.run.return_value = dict(candidates=[p, q], hbt_limit_proxy=100)
             runner = FakeRunner(tmp, "case", "result", load_config(overrides={"max_rounds": 1, "max_trials": 2}))
             runner.run()
@@ -231,7 +243,7 @@ class AcceptanceTests(unittest.TestCase):
     def test_acceptance_refreshes_feedback_and_uses_marginal_gain(self):
         class FakeRunner(Runner):
             def provenance(self):
-                pass
+                self.report["provenance"] = {}
 
             def trial(self, operations, role):
                 i = len(self.report["trials"])
@@ -241,12 +253,13 @@ class AcceptanceTests(unittest.TestCase):
                     (out/name).write_text(str(i))
                 item = dict(index=i, operations=operations, output=str(out), status="validated",
                             metrics=metrics(tns_ns=[-10, -9, -8.5][i]))
+                (out/"fake_metrics.json").write_text(json.dumps(item["metrics"]))
                 self.report["trials"].append(item)
                 return item
         def proposal(n):
             return dict(id=n, operation="insert", net=n, sink_pins=[["s", "A"]],
                         sites=[[0, 0], [64, 0]], predicted={"tns": 1})
-        with tempfile.TemporaryDirectory() as tmp, patch("run.Planner") as planner, patch("run.compare_feedback", return_value={}):
+        with tempfile.TemporaryDirectory() as tmp, patch("run.Planner") as planner, patch("run.compare_feedback", return_value={}), patch("run.OfficialEvaluator", FakeOfficial):
             planner.return_value.run.side_effect = [dict(candidates=[proposal("a")], hbt_limit_proxy=100),
                                                     dict(candidates=[proposal("b")], hbt_limit_proxy=100)]
             runner = FakeRunner(tmp, "case", "result", load_config(overrides={"max_nets": 2, "max_trials": 2}))
