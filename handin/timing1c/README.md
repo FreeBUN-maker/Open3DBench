@@ -54,8 +54,20 @@ contest evaluate bp_fe /inputs /output /reports
 ./build.sh /tmp/timing1c-build 16
 ```
 
-结果为 `/tmp/timing1c-build/build/bin/openroad`。自定义源码全部随包提供；
-第三方编译器、开发头文件与库由已核验的官方镜像提供。
+结果为 `/tmp/timing1c-build/build/bin/openroad`。将其复制到
+`bin/openroad.real` 后即可使用本目录的运行入口：
+
+```bash
+cp /tmp/timing1c-build/build/bin/openroad bin/openroad.real
+```
+
+Git 仓库仅保存源码覆盖层、脚本、文档和指标摘要，不跟踪压缩包、编译程序、
+原始运行目录或打包校验清单。未提供 `source/openroad-full-source.tar.gz` 时，
+`build.sh` 自动使用官方镜像中的 `/opt/contest/openroad-base`，核对固定底座版本
+`305d3ba2ddfd00591924cc586ad408179f566afe` 后叠加本目录的源码。
+完整归档若已在本地存在，仍优先使用归档。第三方编译器、开发头文件与库由
+已核验的官方镜像提供。历史归档内容说明及哈希记录用于追溯当时的复现包；
+它们不表示新克隆中包含这些生成文件，也不保证重新构建后二进制逐字节相同。
 
 ## 使用限制
 

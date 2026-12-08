@@ -9,4 +9,22 @@ reports/
 __pycache__/
 *.pyc
 open3dbench_*input*.tar.gz
+# Release archives are generated locally, not stored in Git.
 *.tar
+*.tar.gz
+*.tgz
+*.tar.xz
+*.tar.bz2
+*.tar.zst
+*.zip
+*.7z
+
+# Rebuildable hand-in binaries, package manifests, and raw experiment output.
+/handin/timing1c/bin/openroad.real
+/handin/timing1c/MANIFEST.sha256
+/handin/SHA256SUMS
+/handin/audit/*.log
+/handin/audit/reproduction-output/
+/handin/audit/reproduction-evaluation/*
+!/handin/audit/reproduction-evaluation/metrics.json
+!/handin/audit/reproduction-evaluation/legality.json
