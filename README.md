@@ -204,3 +204,8 @@ the RC extraction model, TNS, WNS, and routed wirelength are unchanged.
 | `bp_multi` | 3,072 / 4,687 | 3,883,744.71 | 15,179 | -90,280.86 | -15.93247 |
 | `swerv_wrapper` | 1,278 / 4,087 | 3,723,936.61 | 30,665 | -1,873.56 | -1.55317 |
 | `bp_quad` | 27,835 / 45,630 | 41,694,313.23 | 133,765 | -1,716,879.50 | -113.96867 |
+
+Local optimization experiments: [MLS v3](opt-code/mls_v3/README.md) uses official
+TNS to guide candidate coverage and multiple search states, with checkpointed
+eight-case validation and background monitoring. See the
+[v3 design and validation record](docs/mls_v3_design_2026-12-03.md).
