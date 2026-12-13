@@ -60,6 +60,8 @@ class Engine:
             for state in self.record['states'].values():
                 if state.get('status')=='failed' and not state.get('grt_metrics'):
                     state.setdefault('previous_grt_attempts',[]).extend(state.pop('grt_attempts',[]))
+                    if state.get('error'):
+                        state.setdefault('previous_errors',[]).append(state.pop('error'))
                     state['status']='pending'
                     for batch in self.record['batches']:
                         if state['id'] in batch['states']:batch['status']='pending'
@@ -94,18 +96,19 @@ class Engine:
                 OPEN3DBENCH_CONTEST_IMAGE=self.provenance["image_id"],ALLOW_UNVERIFIED_IMAGE="1",
                 MLSV2_THREADS="8",MLSV2_CONTAINER_NAME=container)
             baseline_time=self.baseline.get("grt_runtime_seconds",1800)
+            log=directory/f"grt-{label}.log"
             try:
                 with locked(self.root/".contest/mls_v2.lock"):
                     seconds=execute(["bash",str(V2/"run_pass.sh"),label,str(plan),str(cfg)],
-                                    directory/f"grt-{attempt}.log",self.jobs/(container+".json"),
+                                    log,self.jobs/(container+".json"),
                                     max(900,4*baseline_time),env,container)
                 state.update(grt_metrics=snapshot(output,self.cfg["base"]),artifacts=submission_hashes(output),
                              grt_runtime_seconds=seconds,status="grt_completed")
-                attempts.append(dict(status="completed",runtime_seconds=seconds))
+                attempts.append(dict(status="completed",runtime_seconds=seconds,log=str(log)))
                 self.checkpoint()
                 return
             except (RuntimeError,TimeoutError,BlockingIOError) as error:
-                attempts.append(dict(status="failed",error=str(error),time=time.time()))
+                attempts.append(dict(status="failed",error=str(error),time=time.time(),log=str(log)))
                 self.checkpoint()
                 if len(attempts)<3:time.sleep(2)
         raise RuntimeError(f"GRT failed after three attempts: {state['id']}")

@@ -171,6 +171,7 @@ def worker(work):
                 record['code_epochs'].append(dict(code,time=time.time(),reason='checkpoint resume after source change',
                     affected_unfinished=[m for m in record['experiment_matrix'] if not record['stages'].get(m['case']+'/'+m['arm'])]))
             record.update(status='running',worker=process_identity(os.getpid()))
+            record.pop('error',None)
             for stage in record['stages'].values():
                 if sha256(stage['search'])!=stage['search_sha256']:
                     raise ValueError('Completed stage checkpoint hash changed: '+stage['search'])
@@ -187,6 +188,7 @@ def worker(work):
                 case,arm=item['case'],item['arm'];provenance=dict(record['provenance'][case],source_id=code['id'])
                 cfg=record['configs']['coverage' if arm=='coverage' else 'full']
                 stage=case+'/'+arm
+                if record['stages'].get(stage,{}).get('status')=='completed':continue
                 record['stage']=stage;heartbeat.fields['stage']=stage;save(work/'study.json',record)
                 print(f'MLSv3 stage {stage} ({item["budget"]} new candidates)',flush=True)
                 space(root,work)

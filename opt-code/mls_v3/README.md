@@ -20,6 +20,8 @@ python3 -B opt-code/mls_v3/study.py report --work .contest/mls_v3/experiments/ml
 
 `study.json` 记录阶段、环境、配置和代码版本；各 `cases/<case>/<arm>/search.json` 记录父状态、操作、预测、GRT、官方样本、耗时与发布哈希。每批原子保存，恢复时核对环境、操作身份、提交及官方报告哈希。任务超时从各例 baseline 实测时间校准，首个 baseline 使用输入规模放大的保守估计。工作进程每分钟更新心跳，任务每 30 秒更新 PID/start identity、日志及容器归属。仅压缩本轮已完成官方任务的可再生中间产物，保留最终 ODB/SPEF/SDC、提交、官方报告和诊断。
 
+恢复时先验证并跳过已完成阶段，保持其 checkpoint 哈希；当前错误移入既有失败历史，运行状态清除旧错误。源码版本更新后，未完成 GRT 的失败候选使用原 ID 重试，旧尝试保留在 `previous_grt_attempts`；每次 GRT 使用唯一日志路径，避免覆盖前一版本的失败日志。若标准构建仅因仓库提交元数据更新而重新生成二进制，也须记录依赖变更并验证其产物，不能直接绕过固定环境检查。
+
 后台监控使用用户授权的显式会话 ID：
 
 ```bash
@@ -30,6 +32,8 @@ python3 -B opt-code/mls_v3/monitor.py health --work .contest/mls_v3/experiments/
 ```
 
 带本轮标签的 cron 每 30 分钟执行 tick，重复安装保留原有时刻。安装时显式绑定当前会话并归档旧会话的自检记录。worker 仅要求实现验证通过，独立于模型会话运行；tick 也会启动尚未开始的实验。bootstrap 经 `codex exec --sandbox danger-full-access resume <SESSION_ID>` 验证状态读取、同会话 ID、最终输出及退出，明确设置 `approval_policy="never"`，与本工作区禁用沙箱和交互审批的授权一致，避免恢复旧会话时继承失效的 bwrap 沙箱。活跃 turn、monitor 锁或已有续接进程会阻止重复调用。正常诊断结束即退出，期间没有常驻模型会话。
+
+IDE 持有会话写入锁时，`exec resume` 会报 `already has an active writer`；此时改用官方 `codex queue --thread <SESSION_ID> --message ...` 投递给原会话。`resume_queued.json` 保存队列回执，未收到原会话写入、包含匹配 session ID 与随机 nonce 的诊断确认前，不重复入队，也不把自检或最终结果送达标为成功。收到确认后，下一次 tick 更新投递状态。队列接受与模型实际完成诊断分别记录。
 
 监控结合心跳、PID 身份、容器 CPU、日志、磁盘、校准超时判断健康；不会因日志不增长单独终止任务。临时故障最多重试两次，确定性错误交由同会话检查修复、运行相关验证后从 checkpoint 恢复；认证故障保留明确等待记录，实验仍独立运行。全部完成后生成报告并续接会话输出，收到最终送达标记后才移除本轮 cron。
 

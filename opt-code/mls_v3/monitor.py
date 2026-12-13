@@ -141,6 +141,8 @@ def cron(work,install=True):
 
 def resume_session(work,prompt,kind):
     work=Path(work);record=read(work/'study.json');session=record['session_id']
+    queued=queued_resume(work)
+    if queued:return queued
     activity=session_activity(session,record.get('codex_home'))
     if activity['busy']:
         save(work/'resume_pending.json',dict(kind=kind,time=time.time(),activity=activity))
@@ -177,9 +179,54 @@ def resume_session(work,prompt,kind):
             if proc.poll() is None:terminate(metadata);proc.wait()
             metadata.update(status='failed',error=str(error),finished_unix=time.time())
             save(work/'resume_active.json',metadata)
+            if 'already has an active writer' in log.read_text():
+                return queue_resume(work,prompt,kind,env,codex,metadata)
             return metadata
     save(work/'resume_active.json',metadata)
     return metadata
+
+
+def queued_resume(work):
+    """A queue receipt confirms enqueueing; only an agent ack confirms delivery."""
+    work=Path(work);pending=read(work/'resume_queued.json')
+    if pending.get('status')!='queued':return None
+    ack=read(pending['ack_path'])
+    if ack.get('session_id')!=pending['session_id'] or ack.get('nonce')!=pending['nonce']:
+        return pending
+    result=dict(pending,status='completed',response=ack.get('response',''),finished_unix=time.time())
+    save(work/'resume_queued.json',result);save(work/'resume_active.json',result)
+    if result['kind']=='preflight':
+        token='MLS_V3_PREFLIGHT_OK '+read(work/'study.json')['label']
+        save(work/'preflight.json',dict(passed=token in result['response'],session_id=result['session_id'],
+             time=time.time(),result=result,checks=['same_thread_queue','read_study_status','agent_ack']))
+    elif result['kind']=='final':
+        token='MLS_V3_FINAL_DELIVERED '+read(work/'study.json')['label']
+        if token in result['response']:
+            save(work/'final_delivered.json',result);cron(work,False)
+    (work/'monitor_wait.json').unlink(missing_ok=True)
+    return None
+
+
+def queue_resume(work,prompt,kind,env,codex,failed):
+    """Use the loaded IDE thread's queue when a second writer cannot resume it."""
+    work=Path(work);record=read(work/'study.json');nonce=uuid.uuid4().hex
+    ack=work/'session-resumes'/('queue-'+nonce+'.ack.json')
+    receipt=dict(session_id=record['session_id'],nonce=nonce,response='填写实际诊断结论；自检或最终送达需含指定确认标记')
+    message=prompt+f'''
+独立 CLI 续接遇到当前 IDE 写入锁，本请求通过 codex queue 投递到原会话。完成上述诊断后，将实际结论作为 response，原子写入确认文件 {ack}，JSON 模板如下：
+{json.dumps(receipt,ensure_ascii=False)}
+必须先执行实际诊断再写确认；诊断结束后立即结束本次生成，不等待实验，不重新安装监控。'''
+    command=[codex,'queue','--thread',record['session_id'],'--message',message]
+    queued=subprocess.run(command,cwd=record['root'],env=env,capture_output=True,text=True,timeout=30)
+    if queued.returncode:
+        result=dict(failed,error=failed['error']+'; queue failed: '+queued.stderr)
+        save(work/'resume_active.json',result);return result
+    result=dict(status='queued',kind=kind,session_id=record['session_id'],nonce=nonce,
+                ack_path=str(ack),queued_unix=time.time(),receipt=queued.stdout.strip(),
+                transport='codex_queue',resume_failure=failed)
+    save(work/'resume_queued.json',result);save(work/'resume_active.json',result)
+    save(work/'monitor_wait.json',dict(status='waiting_session_delivery',result=result,time=time.time()))
+    return result
 
 
 def checked_resume(work,prompt,kind):
@@ -190,7 +237,7 @@ def checked_resume(work,prompt,kind):
             (work/'monitor_wait.json').unlink(missing_ok=True)
             (work/'resume_pending.json').unlink(missing_ok=True)
             return result
-        if result['status']=='session_busy':return result
+        if result['status'] in ('session_busy','queued'):return result
         if attempt<2:
             # An interrupted CLI turn can leave a persisted active marker; do
             # not resume over it. A later check reports the unresolved marker.
@@ -221,6 +268,7 @@ def tick(work):
     work=Path(work).resolve()
     try:
         with locked(work/'monitor.lock'):
+            queued_resume(work)
             active=read(work/'resume_active.json')
             if active.get('status')=='running' and alive(active):return {'status':'resume_already_active'}
             r=read(work/'study.json')

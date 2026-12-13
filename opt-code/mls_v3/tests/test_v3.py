@@ -167,6 +167,41 @@ print(json.dumps({'type':'thread.started','thread_id':args[-2]}))
             self.assertEqual(result['status'],'completed');self.assertFalse(alive(result))
             self.assertEqual(result['response'],'diagnosis complete')
 
+    def test_writer_conflict_queues_once_and_requires_agent_ack(self):
+        from monitor import queued_resume
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp);save(p/'study.json',dict(session_id='target',label='run',root=tmp))
+            cli=p/'codex'
+            cli.write_text('#!'+sys.executable+'\n'+'''import sys
+if sys.argv[1]=='queue':
+ print('Queued message test for thread target.')
+else:
+ print('thread target already has an active writer',flush=True)
+ raise SystemExit(1)
+''')
+            cli.chmod(0o755)
+            with patch('monitor.session_activity',return_value={'busy':False}),patch('monitor.shutil.which',return_value=str(cli)):
+                result=resume_session(p,'check once','preflight')
+                self.assertEqual(result['status'],'queued')
+                with patch('monitor.subprocess.Popen') as process:
+                    self.assertEqual(resume_session(p,'check again','preflight')['nonce'],result['nonce'])
+                    process.assert_not_called()
+            self.assertIsNotNone(queued_resume(p))
+            self.assertFalse((p/'preflight.json').exists())
+            save(result['ack_path'],dict(session_id='target',nonce=result['nonce'],response='MLS_V3_PREFLIGHT_OK run'))
+            self.assertIsNone(queued_resume(p))
+            self.assertTrue(json.loads((p/'preflight.json').read_text())['passed'])
+            self.assertEqual(json.loads((p/'resume_active.json').read_text())['status'],'completed')
+
+    def test_queue_ack_for_wrong_session_does_not_confirm_delivery(self):
+        from monitor import queued_resume
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp);save(p/'resume_queued.json',dict(status='queued',session_id='target',nonce='one',ack_path=str(p/'ack.json')))
+            save(p/'ack.json',dict(session_id='other',nonce='one',response='ok'))
+            self.assertEqual(queued_resume(p)['status'],'queued')
+            save(p/'ack.json',dict(session_id='target',nonce='wrong',response='ok'))
+            self.assertEqual(queued_resume(p)['status'],'queued')
+
     def test_prepared_study_launches_when_session_preflight_is_unavailable(self):
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp);save(p/'study.json',dict(status='prepared'))
@@ -208,6 +243,56 @@ print(json.dumps({'type':'thread.started','thread_id':args[-2]}))
 
 
 class RecoveryTests(unittest.TestCase):
+    def test_source_epoch_retries_same_candidates_and_preserves_old_logs(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);work=root/'warm';base=state(state_key([]),[],metric())
+            base['official_runs']=[];base['grt_runtime_seconds']=1
+            child=state('child',['net'],metric());child['id']=state_key(child['operations'])
+            child.update(status='failed',error='GRT failed after three attempts',official_runs=[],
+                         grt_attempts=[dict(status='failed',error='build metadata mismatch') for _ in range(3)])
+            config=dict(base={});ids=[child['id']]
+            save(work/'search.json',dict(config=config,budget=40,baseline=base['id'],
+                 states={base['id']:base,child['id']:child},batches=[dict(status='pending',states=ids)],
+                 new_candidates=ids,code_epochs=[dict(id='before-repair')],status='running'))
+            old=work/'states'/child['id']/'grt-0.log';old.parent.mkdir(parents=True)
+            old.write_text('original deterministic build mismatch')
+            with patch('engine.Oracle',return_value=SimpleNamespace(environment={})),patch('engine.validate_result'):
+                engine=Engine(root,work,'case','warm',config,40,dict(source_id='after-repair',image_id='fixed'),base)
+            candidate=engine.record['states'][child['id']]
+            self.assertEqual(engine.record['new_candidates'],ids)
+            self.assertEqual(candidate['status'],'pending');self.assertNotIn('error',candidate)
+            self.assertEqual(len(candidate['previous_grt_attempts']),3)
+            def execute(command,log,*args):Path(log).write_text('successful retry');return 1
+            with patch('engine.execute',side_effect=execute),patch('engine.write_operations'),patch('engine.snapshot',return_value={'tns_ns':-90}),patch('engine.submission_hashes',return_value={'odb':'hash'}):
+                engine.grt(candidate)
+            self.assertEqual(candidate['status'],'grt_completed')
+            self.assertEqual(engine.record['new_candidates'],ids)
+            self.assertEqual(old.read_text(),'original deterministic build mismatch')
+            self.assertNotEqual(candidate['grt_attempts'][0]['log'],str(old))
+
+    def test_worker_resume_preserves_completed_checkpoint_and_clears_active_error(self):
+        from study import worker
+        from legacy import sha256
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);work=root/'study';binary=root/'.contest/openroad-build/bin/openroad'
+            binary.parent.mkdir(parents=True);binary.write_bytes(b'fixed binary')
+            completed=work/'completed.json';save(completed,dict(status='completed'))
+            before=completed.read_bytes();manifest=sha256(completed)
+            config=dict(base={});provenance=dict(image_id='fixed',input_sha256={},public_openroad_sha256=sha256(binary))
+            save(work/'frozen_config.json',dict(config=config,sha256=identity(config)))
+            save(work/'study.json',dict(root=str(root),stage='bp_fe/cold',status='waiting_repair',error='old error',
+                 provenance={'bp_fe':provenance},configs={'full':config},code_epochs=[dict(id='current')],
+                 experiment_matrix=[dict(case='bp_fe',arm='cold',budget=12)],
+                 stages={'bp_fe/cold':dict(status='completed',search=str(completed),search_sha256=manifest)}))
+            with patch('study.environment',return_value=provenance),patch('study.sources',return_value={'id':'current'}),patch('study.diagnosis',return_value=dict(sources={},states=[])),patch('study.Engine') as engine,patch('reporting.report'):
+                worker(work)
+            engine.assert_not_called()
+            self.assertEqual(completed.read_bytes(),before)
+            result=json.loads((work/'study.json').read_text())
+            self.assertEqual(result['status'],'completed');self.assertNotIn('error',result)
+            self.assertEqual(result['stages']['bp_fe/cold']['search_sha256'],manifest)
+
     def test_validated_worker_launch_does_not_depend_on_model_preflight(self):
         from study import launch
         from types import SimpleNamespace
