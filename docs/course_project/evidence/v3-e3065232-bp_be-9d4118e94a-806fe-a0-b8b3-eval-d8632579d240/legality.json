@@ -1,0 +1,41 @@
+{
+  "die_net_counts": {
+    "bottom": 51124,
+    "special": 8137,
+    "upper": 1106
+  },
+  "errors": [],
+  "guide_source": "submission_odb",
+  "legal": true,
+  "logical_net_map": {
+    "be_mmu/dcache/lce/lce_data_cmd_fifo.head_r": {
+      "hbts": [
+        "LS_HBT_0",
+        "LS_HBT_1"
+      ],
+      "subnets": [
+        "be_mmu/dcache/lce/lce_data_cmd_fifo.head_r__MLS__S0__BOT",
+        "be_mmu/dcache/lce/lce_data_cmd_fifo.head_r__MLS__S1__TOP",
+        "be_mmu/dcache/lce/lce_data_cmd_fifo.head_r__MLS__S2__BOT"
+      ]
+    }
+  },
+  "metrics": {
+    "hbt_capacity": 7254,
+    "hbt_count": 1107,
+    "hbt_excess_count": 0,
+    "hbt_free_limit": 2176,
+    "hbt_grid_origin_x_dbu": 11990,
+    "hbt_grid_origin_y_dbu": 11940,
+    "hbt_pitch_dbu": 12800,
+    "hbt_pitch_um": 6.4,
+    "max_hbts_per_logical_net": 2,
+    "mls_2d_nets": 1,
+    "original_2d_nets": 58155,
+    "original_3d_nets": 1105,
+    "required_hbts_per_3d_net": 1,
+    "required_hbts_per_mls_2d_net": 2
+  },
+  "schema_version": 1,
+  "warnings": []
+}

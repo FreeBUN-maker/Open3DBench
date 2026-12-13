@@ -1,0 +1,4 @@
+phase	after_extraction
+checked_nets	31769
+failed_nets	0
+net	reason

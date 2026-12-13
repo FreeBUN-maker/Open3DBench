@@ -1,0 +1,14 @@
+{
+  "pages": 4,
+  "template": "acmart, sigconf, nonacm",
+  "references_within_page_limit": true,
+  "existing_official_reports_audited": 79,
+  "unresolved_citations": false,
+  "overfull_boxes": false,
+  "sha256": {
+    "report.tex": "d1e4c0ec8abe2b331a2c8d50f5d260cd7766f83ede310b77a36ac99d5e12f72e",
+    "report.pdf": "1d1d363ba9e96cc221f60f1823bb108654b09e404d48f7777b6dbda5a9830922",
+    "results_table.tex": "bf38a46fde5cd9d6cf39ddcbc145ed1ae99651bcc3c3da2fd02797280c1beb28",
+    "results.json": "cdddb95e0e5b496552635967684a302f8996fd0a0e8ea7f0073ce35b44b1e041"
+  }
+}
